@@ -15,8 +15,11 @@ library(Biobase)
 library(ggplot2)
 library(limma)
 library(Hmisc)
-gse_internal <- readRDS("C:/Users/12250/Desktop/171225/MPhil/eplet/GSE147089.rds")
-gse_external <- readRDS("C:/Users/12250/Desktop/171225/MPhil/eplet/GSE129166.rds")
+library(pROC)
+# gse_internal <- readRDS("C:/Users/12250/Desktop/171225/MPhil/eplet/GSE147089.rds")
+# gse_external <- readRDS("C:/Users/12250/Desktop/171225/MPhil/eplet/GSE129166.rds")
+gse_internal <- readRDS("C:/Users/yyao5617/OneDrive - The University of Sydney (Staff)/Desktop/MPhil 2006/ML proposal/GSE147089.rds")
+gse_external <- readRDS("C:/Users/yyao5617/OneDrive - The University of Sydney (Staff)/Desktop/MPhil 2006/ML proposal/GSE129166.rds")
 ```
 
 ```{r}
@@ -183,9 +186,16 @@ cv_result1<-cv_func(x_train_mat,y_train_num)
 
 ```{r}
 # CV dataset for plotting
+# box_df_cv1 <- data.frame(
+#   category = "CV",
+#   auc = cv_result1
+# )
+
 box_df_cv1 <- data.frame(
   category = "CV",
-  auc = cv_result1
+  auc = cv_result1,
+  CI_lower = NA_real_,
+  CI_upper = NA_real_
 )
 ```
 
@@ -225,8 +235,28 @@ x_test_mat <- x_test_mat[,genes_500]
   )
   
   # AUC
-  auc_value <- suppressMessages(auc(y_test_num, pred_prob))
-  return(auc_value)}
+ # auc_value <- suppressMessages(auc(y_test_num, pred_prob))
+ # ROC curve
+  roc_obj <- pROC::roc(
+    response = y_test_num,
+    predictor = pred_prob,
+    levels = c(0, 1),
+    direction = "<",
+    quiet = TRUE
+  )
+
+  # AUC and 95% confidence interval
+  auc_value <- as.numeric(pROC::auc(roc_obj))
+  auc_ci <- as.numeric(
+    pROC::ci.auc(roc_obj, method = "delong", conf.level = 0.95)
+  )
+
+  return(c(
+    AUC = auc_value,
+    CI_lower = auc_ci[1],
+    CI_upper = auc_ci[3]
+  ))
+}
 
 
 int1<-internal_func(train_test$x,train_test$y,train_test$a,train_test$b)
@@ -237,10 +267,19 @@ ext1<-internal_func(x_int,y_internal,x_ext,y_external)
 
 ```{r}
 # Internal and external datasets for plotting
+# box_df_cv11 <- data.frame(
+#   category = c("Internal", "External"),
+#   auc = c(int1, ext1) 
+# )
+
+
 box_df_cv11 <- data.frame(
-  category = c("Internal hold-out", "External"),
-  auc = c(int1, ext1) 
+  category = c("Internal", "External"),
+  auc = c(int1[["AUC"]], ext1[["AUC"]]),
+  CI_lower = c(int1[["CI_lower"]], ext1[["CI_lower"]]),
+  CI_upper = c(int1[["CI_upper"]], ext1[["CI_upper"]])
 )
+
 ```
 
 
@@ -251,31 +290,103 @@ final_df<-rbind(box_df_cv1,box_df_cv11)
 # Boxplot
  # Ensure Hmisc is loaded for mean_cl_normal
 
-myplot<-ggplot(final_df, aes(x = category, y = auc)) +
-  # 1. Raw data dots
-  geom_jitter(data = box_df_cv1, aes(x = category, y = auc), 
-              width = 0.2, alpha = 0.4, color = "lightblue") +
-  # 2. Mean point
-  stat_summary(data = box_df_cv1, aes(x = category, y = auc), 
-               fun = mean, geom = "point", color = "steelblue", size = 3) +
-  # 3. CI error bars
-  stat_summary(data = box_df_cv1, aes(x = category, y = auc), 
-               fun.data = mean_cl_normal, geom = "errorbar", 
-               width = 0.2, color = "steelblue") +
-  # Keep original elements
-  geom_point(data = box_df_cv11, aes(x = category, y = auc),
-             color = "hotpink", size = 3) +
-  scale_y_continuous(limits = c(0.5, 0.99)) +
-  scale_x_discrete(limits = c("CV", "Internal hold-out", "External")) +
+# myplot<-ggplot(final_df, aes(x = category, y = auc)) +
+#   # 1. Raw data dots
+#   geom_jitter(data = box_df_cv1, aes(x = category, y = auc), 
+#               width = 0.2, alpha = 0.4, color = "lightblue") +
+#   # 2. Mean point
+#   stat_summary(data = box_df_cv1, aes(x = category, y = auc), 
+#                fun = mean, geom = "point", color = "steelblue", size = 3) +
+#   # 3. CI error bars
+#   stat_summary(data = box_df_cv1, aes(x = category, y = auc), 
+#                fun.data = mean_cl_normal, geom = "errorbar", 
+#                width = 0.2, color = "steelblue") +
+#   # Keep original elements
+#   geom_point(data = box_df_cv11, aes(x = category, y = auc),
+#              color = "hotpink", size = 3) +
+#   scale_y_continuous(limits = c(0.5, 0.99)) +
+#   scale_x_discrete(limits = c("CV", "Internal", "External")) +
+#   theme_minimal() +
+#   labs(
+#     x = "Validation type",
+#     y = "AUC",
+#     title = "AUC distribution: cross-validation (CV) vs hold-out internal vs external"
+#   )+
+#   theme(
+#     plot.margin = margin(t = 50, r = 50, b = 50, l = 50)
+#   )
+
+
+myplot <- ggplot(final_df, aes(x = category, y = auc)) +
+
+  # 1. CV raw data dots
+  geom_jitter(
+    data = box_df_cv1,
+    aes(x = category, y = auc),
+    width = 0.2,
+    alpha = 0.4,
+    color = "lightblue"
+  ) +
+
+  # 2. CV mean point
+  stat_summary(
+    data = box_df_cv1,
+    aes(x = category, y = auc),
+    fun = mean,
+    geom = "point",
+    color = "steelblue",
+    size = 3
+  ) +
+
+  # 3. CV error bars
+  stat_summary(
+    data = box_df_cv1,
+    aes(x = category, y = auc),
+    fun.data = mean_cl_normal,
+    geom = "errorbar",
+    width = 0.2,
+    color = "steelblue"
+  ) +
+
+  # ADDED: Internal and External 95% CI bars
+  geom_errorbar(
+    data = box_df_cv11,
+    aes(x = category, ymin = CI_lower, ymax = CI_upper),
+    width = 0.2,
+    color = "hotpink"
+  ) +
+
+  # 4. Internal and External AUC estimate dots
+  geom_point(
+    data = box_df_cv11,
+    aes(x = category, y = auc),
+    color = "hotpink",
+    size = 3
+  ) +
+
+  # CHANGED: show the full CI bars without fixed y-axis limits
+  scale_y_continuous() +
+  coord_cartesian(ylim = c(0.6, 1), expand = FALSE)+
+
+  scale_x_discrete(
+    limits = c("CV", "Internal", "External")
+  ) +
+
   theme_minimal() +
+
   labs(
     x = "Validation type",
     y = "AUC",
-    title = "AUC distribution: Cross-validation (CV) vs internal hold-out vs external"
+    title = "AUC distribution: cross-validation (CV) vs hold-out internal vs external"
+  ) +
+
+  theme(
+    plot.margin = margin(t = 60, r = 100, b = 60, l = 80),
+  plot.title = element_text(hjust = 0.5)
   )
 
 ggsave(
-  filename = "C:/Users/12250/Desktop/171225/MPhil/eplet/auc_distribution_plot.pdf", 
+  filename = "C:/Users/yyao5617/Downloads/auc_distribution_plot.pdf", 
   plot = myplot,
   width = 7,       # Width in inches
   height = 5,      # Height in inches
